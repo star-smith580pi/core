@@ -1,20 +1,22 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.25;
+
+import {NonMigratableEntity} from "src/contracts/base/NonMigratableEntity.sol";
+
 import {IFullRestakingDelegator} from "src/interfaces/delegators/v1/IFullRestakingDelegator.sol";
 import {IDelegator} from "src/interfaces/delegators/v1/IDelegator.sol";
 import {IRegistry} from "src/interfaces/base/IRegistry.sol";
 import {IVault} from "src/interfaces/vault/v1/IVault.sol";
 
-import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {AccessControlUpgradeable} from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
 import {Time} from "@openzeppelin/contracts/utils/types/Time.sol";
 
-// SPDX-License-Identifier: MIT
-pragma solidity 0.8.25;
-
-contract FullRestakingDelegator is Initializable, IFullRestakingDelegator, AccessControlUpgradeable {
+contract FullRestakingDelegator is NonMigratableEntity, AccessControlUpgradeable, IFullRestakingDelegator {
     /**
      * @inheritdoc IDelegator
      */
-    uint64 public constant version = 1;
+    uint64 public constant VERSION = 1;
 
     /**
      * @inheritdoc IFullRestakingDelegator
@@ -37,30 +39,35 @@ contract FullRestakingDelegator is Initializable, IFullRestakingDelegator, Acces
     bytes32 public constant OPERATOR_NETWORK_LIMIT_SET_ROLE = keccak256("OPERATOR_NETWORK_LIMIT_SET_ROLE");
 
     /**
+     * @inheritdoc IDelegator
+     */
+    address public vault;
+
+    /**
      * @inheritdoc IFullRestakingDelegator
      */
-    mapping(address vault => mapping(address network => mapping(address resolver => uint256 amount))) public
+    mapping(address network => mapping(address resolver => uint256 amount)) public
         maxNetworkResolverLimit;
 
     /**
      * @inheritdoc IFullRestakingDelegator
      */
-    mapping(address vault => mapping(address network => mapping(address resolver => DelayedLimit))) public
+    mapping(address network => mapping(address resolver => DelayedLimit)) public
         nextNetworkResolverLimit;
 
     /**
      * @inheritdoc IFullRestakingDelegator
      */
-    mapping(address vault => mapping(address operator => mapping(address network => DelayedLimit))) public
+    mapping(address operator => mapping(address network => DelayedLimit)) public
         nextOperatorNetworkLimit;
 
-    mapping(address vault => mapping(address network => mapping(address resolver => Limit limit))) internal
+    mapping(address network => mapping(address resolver => Limit limit)) internal
         _networkResolverLimit;
 
-    mapping(address vault => mapping(address operator => mapping(address network => Limit limit))) internal
+     mapping(address operator => mapping(address network => Limit limit)) internal
         _operatorNetworkLimit;
 
-    modifier onlySlasher(address vault) {
+    modifier onlySlasher() {
         if (IVault(vault).slasher() != msg.sender) {
             revert NotSlasher();
         }
@@ -76,14 +83,13 @@ contract FullRestakingDelegator is Initializable, IFullRestakingDelegator, Acces
      * @inheritdoc IDelegator
      */
     function networkResolverLimitIn(
-        address vault,
         address network,
         address resolver,
         uint48 duration
     ) public view returns (uint256) {
         return _getLimitAt(
-            _networkResolverLimit[vault][network][resolver],
-            nextNetworkResolverLimit[vault][network][resolver],
+            _networkResolverLimit[network][resolver],
+            nextNetworkResolverLimit[network][resolver],
             Time.timestamp() + duration
         );
     }
@@ -91,22 +97,21 @@ contract FullRestakingDelegator is Initializable, IFullRestakingDelegator, Acces
     /**
      * @inheritdoc IDelegator
      */
-    function networkResolverLimit(address vault, address network, address resolver) public view returns (uint256) {
-        return networkResolverLimitIn(vault, network, resolver, 0);
+    function networkResolverLimit(address network, address resolver) public view returns (uint256) {
+        return networkResolverLimitIn(network, resolver, 0);
     }
 
     /**
      * @inheritdoc IDelegator
      */
     function operatorNetworkLimitIn(
-        address vault,
         address operator,
         address network,
         uint48 duration
     ) public view returns (uint256) {
         return _getLimitAt(
-            _operatorNetworkLimit[vault][operator][network],
-            nextOperatorNetworkLimit[vault][operator][network],
+            _operatorNetworkLimit[operator][network],
+            nextOperatorNetworkLimit[operator][network],
             Time.timestamp() + duration
         );
     }
@@ -114,20 +119,30 @@ contract FullRestakingDelegator is Initializable, IFullRestakingDelegator, Acces
     /**
      * @inheritdoc IDelegator
      */
-    function operatorNetworkLimit(address vault, address operator, address network) public view returns (uint256) {
-        return operatorNetworkLimitIn(vault, operator, network, 0);
+    function operatorNetworkLimit(address operator, address network) public view returns (uint256) {
+        return operatorNetworkLimitIn(operator, network, 0);
     }
 
-    function initialize(address networkResolverDelegator, address operatorNetworkDelegator) external initializer {
-        _grantRole(NETWORK_RESOLVER_LIMIT_SET_ROLE, networkResolverDelegator);
-        _grantRole(OPERATOR_NETWORK_LIMIT_SET_ROLE, operatorNetworkDelegator);
+    function _initialize(bytes memory data) internal override {
+        (IFullRestakingDelegator.InitParams memory params) = abi.decode(data, (IFullRestakingDelegator.InitParams));
+
+        if (!IRegistry(VAULT_FACTORY).isEntity(params.vault)) {
+            revert NotVault();
+        }
+
+        vault = params.vault;
+
+        address vaultOwner = Ownable(params.vault).owner();
+        _grantRole(DEFAULT_ADMIN_ROLE, vaultOwner);
+        _grantRole(NETWORK_RESOLVER_LIMIT_SET_ROLE, vaultOwner);
+        _grantRole(OPERATOR_NETWORK_LIMIT_SET_ROLE, vaultOwner);
     }
 
     /**
      * @inheritdoc IFullRestakingDelegator
      */
-    function setMaxNetworkResolverLimit(address vault, address resolver, uint256 amount) external {
-        if (maxNetworkResolverLimit[vault][msg.sender][resolver] == amount) {
+    function setMaxNetworkResolverLimit(address resolver, uint256 amount) external {
+        if (maxNetworkResolverLimit[msg.sender][resolver] == amount) {
             revert AlreadySet();
         }
 
@@ -135,10 +150,10 @@ contract FullRestakingDelegator is Initializable, IFullRestakingDelegator, Acces
             revert NotNetwork();
         }
 
-        maxNetworkResolverLimit[vault][msg.sender][resolver] = amount;
+        maxNetworkResolverLimit[msg.sender][resolver] = amount;
 
-        Limit storage limit = _networkResolverLimit[vault][msg.sender][resolver];
-        DelayedLimit storage nextLimit = nextNetworkResolverLimit[vault][msg.sender][resolver];
+        Limit storage limit = _networkResolverLimit[msg.sender][resolver];
+        DelayedLimit storage nextLimit = nextNetworkResolverLimit[msg.sender][resolver];
 
         _updateLimit(limit, nextLimit);
 
@@ -149,72 +164,69 @@ contract FullRestakingDelegator is Initializable, IFullRestakingDelegator, Acces
             nextLimit.amount = amount;
         }
 
-        emit SetMaxNetworkResolverLimit(vault, msg.sender, resolver, amount);
+        emit SetMaxNetworkResolverLimit(msg.sender, resolver, amount);
     }
 
     /**
      * @inheritdoc IFullRestakingDelegator
      */
     function setNetworkResolverLimit(
-        address vault,
         address network,
         address resolver,
         uint256 amount
     ) external onlyRole(NETWORK_RESOLVER_LIMIT_SET_ROLE) {
-        if (amount > maxNetworkResolverLimit[vault][network][resolver]) {
+        if (amount > maxNetworkResolverLimit[network][resolver]) {
             revert ExceedsMaxNetworkResolverLimit();
         }
 
-        Limit storage limit = _networkResolverLimit[vault][network][resolver];
-        DelayedLimit storage nextLimit = nextNetworkResolverLimit[vault][network][resolver];
+        Limit storage limit = _networkResolverLimit[network][resolver];
+        DelayedLimit storage nextLimit = nextNetworkResolverLimit[network][resolver];
 
-        _setLimit(limit, nextLimit, vault, amount);
+        _setLimit(limit, nextLimit, amount);
 
-        emit SetNetworkResolverLimit(vault, network, resolver, amount);
+        emit SetNetworkResolverLimit(network, resolver, amount);
     }
 
     /**
      * @inheritdoc IFullRestakingDelegator
      */
     function setOperatorNetworkLimit(
-        address vault,
         address operator,
         address network,
         uint256 amount
     ) external onlyRole(OPERATOR_NETWORK_LIMIT_SET_ROLE) {
-        Limit storage limit = _operatorNetworkLimit[vault][operator][network];
-        DelayedLimit storage nextLimit = nextOperatorNetworkLimit[vault][operator][network];
+        Limit storage limit = _operatorNetworkLimit[operator][network];
+        DelayedLimit storage nextLimit = nextOperatorNetworkLimit[operator][network];
 
-        _setLimit(limit, nextLimit, vault, amount);
+        _setLimit(limit, nextLimit, amount);
 
-        emit SetOperatorNetworkLimit(vault, operator, network, amount);
+        emit SetOperatorNetworkLimit(operator, network, amount);
     }
 
     /**
      * @inheritdoc IDelegator
      */
     function onSlash(
-        address vault,
         address network,
         address resolver,
         address operator,
         uint256 slashedAmount
-    ) external onlySlasher(vault) {
-        uint256 networkResolverLimit_ = networkResolverLimit(vault, network, resolver);
-        uint256 operatorNetworkLimit_ = operatorNetworkLimit(vault, operator, network);
+    ) external onlySlasher {
+        uint256 networkResolverLimit_ = networkResolverLimit(network, resolver);
+        uint256 operatorNetworkLimit_ = operatorNetworkLimit(operator, network);
 
         _updateLimit(
-            _networkResolverLimit[vault][network][resolver], nextNetworkResolverLimit[vault][network][resolver]
+            _networkResolverLimit[network][resolver], nextNetworkResolverLimit[network][resolver]
         );
         _updateLimit(
-            _operatorNetworkLimit[vault][operator][network], nextOperatorNetworkLimit[vault][operator][network]
+            _operatorNetworkLimit[operator][network], nextOperatorNetworkLimit[operator][network]
         );
 
         if (networkResolverLimit_ != type(uint256).max) {
-            _networkResolverLimit[vault][network][resolver].amount = networkResolverLimit_ - slashedAmount;
+            _networkResolverLimit[network][resolver].amount = networkResolverLimit_ - slashedAmount;
         }
         if (operatorNetworkLimit_ != type(uint256).max) {
-            _operatorNetworkLimit[vault][operator][network].amount = operatorNetworkLimit_ - slashedAmount;
+            _operatorNetworkLimit[operator][network].amount = operatorNetworkLimit_ - slashedAmount;
         }
     }
 
@@ -229,7 +241,7 @@ contract FullRestakingDelegator is Initializable, IFullRestakingDelegator, Acces
         return nextLimit.amount;
     }
 
-    function _setLimit(Limit storage limit, DelayedLimit storage nextLimit, address vault, uint256 amount) private {
+    function _setLimit(Limit storage limit, DelayedLimit storage nextLimit, uint256 amount) private {
         _updateLimit(limit, nextLimit);
 
         if (amount < limit.amount) {
