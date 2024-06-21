@@ -5,8 +5,9 @@ import {IRegistry} from "src/interfaces/base/IRegistry.sol";
 
 interface IDefaultStakerRewardsDistributorFactory is IRegistry {
     /**
-     * @notice Create a default rewards distributor for a given vault.
+     * @notice Create a default staker rewards distributor for a given vault.
      * @param vault address of the vault
+     * @return address of the created staker rewards distributor
      */
     function create(address vault) external returns (address);
 }
