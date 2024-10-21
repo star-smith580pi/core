@@ -29,6 +29,22 @@ contract VaultScript is Script {
     ) public {
         vm.startBroadcast();
 
+        bytes memory vaultParams = abi.encode(
+            IVault.InitParams({
+                collateral: address(collateral),
+                burner: address(0xdEaD),
+                epochDuration: epochDuration,
+                depositWhitelist: depositWhitelist,
+                isDepositLimit: depositLimit != 0,
+                depositLimit: depositLimit,
+                defaultAdminRoleHolder: owner,
+                depositWhitelistSetRoleHolder: owner,
+                depositorWhitelistRoleHolder: owner,
+                isDepositLimitSetRoleHolder: owner,
+                depositLimitSetRoleHolder: owner
+            })
+        );
+
         address[] memory networkLimitSetRoleHolders = new address[](1);
         networkLimitSetRoleHolders[0] = owner;
         address[] memory operatorNetworkLimitSetRoleHolders = new address[](1);
@@ -77,9 +93,8 @@ contract VaultScript is Script {
 
         bytes memory slasherParams;
         if (slasherIndex == 0) {
-            slasherParams = abi.encode(
-                abi.encode(ISlasher.InitParams({baseParams: IBaseSlasher.BaseParams({isBurnerHook: false})}))
-            );
+            slasherParams =
+                abi.encode(ISlasher.InitParams({baseParams: IBaseSlasher.BaseParams({isBurnerHook: false})}));
         } else if (slasherIndex == 1) {
             slasherParams = abi.encode(
                 IVetoSlasher.InitParams({
@@ -92,23 +107,9 @@ contract VaultScript is Script {
 
         (address vault_, address delegator_, address slasher_) = IVaultConfigurator(vaultConfigurator).create(
             IVaultConfigurator.InitParams({
-                version: IMigratablesFactory(IVaultConfigurator(vaultConfigurator).VAULT_FACTORY()).lastVersion(),
+                version: 1,
                 owner: owner,
-                vaultParams: abi.encode(
-                    IVault.InitParams({
-                        collateral: address(collateral),
-                        burner: address(0xdEaD),
-                        epochDuration: epochDuration,
-                        depositWhitelist: depositWhitelist,
-                        isDepositLimit: depositLimit != 0,
-                        depositLimit: depositLimit,
-                        defaultAdminRoleHolder: owner,
-                        depositWhitelistSetRoleHolder: owner,
-                        depositorWhitelistRoleHolder: owner,
-                        isDepositLimitSetRoleHolder: owner,
-                        depositLimitSetRoleHolder: owner
-                    })
-                ),
+                vaultParams: vaultParams,
                 delegatorIndex: delegatorIndex,
                 delegatorParams: delegatorParams,
                 withSlasher: withSlasher,
