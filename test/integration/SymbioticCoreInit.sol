@@ -31,8 +31,8 @@ contract SymbioticCoreInit is SymbioticInit, SymbioticCoreBindings {
     uint256 public SYMBIOTIC_CORE_MAX_EPOCH_DURATION = 60 days;
     uint256 public SYMBIOTIC_CORE_MIN_VETO_DURATION = 5 minutes;
     uint256 public SYMBIOTIC_CORE_MAX_VETO_DURATION = 14 days;
-    uint256 public SYMBIOTIC_CORE_DELEGATOR_TYPES = 3;
-    uint256 public SYMBIOTIC_CORE_SLASHER_TYPES = 2;
+    uint64[] public SYMBIOTIC_CORE_DELEGATOR_TYPES = [0, 1, 2];
+    uint64[] public SYMBIOTIC_CORE_SLASHER_TYPES = [0, 1];
 
     // Staker-related config
 
@@ -445,12 +445,12 @@ contract SymbioticCoreInit is SymbioticInit, SymbioticCoreBindings {
         );
 
         uint256 count_ = 0;
-        uint64[] memory delegatorTypes = new uint64[](SYMBIOTIC_CORE_DELEGATOR_TYPES);
-        for (uint64 i; i < SYMBIOTIC_CORE_DELEGATOR_TYPES; ++i) {
-            if (operators.length == 0 && i == 2) {
+        uint64[] memory delegatorTypes = new uint64[](SYMBIOTIC_CORE_DELEGATOR_TYPES.length);
+        for (uint64 i; i < SYMBIOTIC_CORE_DELEGATOR_TYPES.length; ++i) {
+            if (operators.length == 0 && SYMBIOTIC_CORE_DELEGATOR_TYPES[i] == 2) {
                 continue;
             }
-            delegatorTypes[i] = i;
+            delegatorTypes[count_] = SYMBIOTIC_CORE_DELEGATOR_TYPES[i];
             ++count_;
         }
         assembly ("memory-safe") {
@@ -459,12 +459,12 @@ contract SymbioticCoreInit is SymbioticInit, SymbioticCoreBindings {
         uint64 delegatorIndex = _randomPick_Symbiotic(delegatorTypes);
 
         count_ = 0;
-        uint64[] memory slasherTypes = new uint64[](SYMBIOTIC_CORE_SLASHER_TYPES);
-        for (uint64 i; i < SYMBIOTIC_CORE_SLASHER_TYPES; ++i) {
+        uint64[] memory slasherTypes = new uint64[](SYMBIOTIC_CORE_SLASHER_TYPES.length);
+        for (uint64 i; i < SYMBIOTIC_CORE_SLASHER_TYPES.length; ++i) {
             if (false) {
                 continue;
             }
-            slasherTypes[i] = i;
+            slasherTypes[count_] = SYMBIOTIC_CORE_SLASHER_TYPES[i];
             ++count_;
         }
         assembly ("memory-safe") {
@@ -1103,7 +1103,7 @@ contract SymbioticCoreInit is SymbioticInit, SymbioticCoreBindings {
         Vm.Wallet memory staker = _getAccount_Symbiotic();
 
         for (uint256 i; i < possibleTokens.length; ++i) {
-            deal(
+            _deal_Symbiotic(
                 possibleTokens[i],
                 staker.addr,
                 _normalizeForToken_Symbiotic(SYMBIOTIC_CORE_TOKENS_TO_SET_TIMES_1e18, possibleTokens[i]),

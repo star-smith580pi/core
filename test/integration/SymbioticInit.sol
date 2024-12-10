@@ -112,7 +112,7 @@ contract SymbioticInit is Test, SymbioticCounter {
         revert("Wallet not found");
     }
 
-    function _dealHelper_Symbiotic(address token, address to, uint256 give, bool adjust) public virtual {
+    function _deal_Symbiotic(address token, address to, uint256 give, bool adjust) public virtual {
         deal(token, to, give, adjust);
     }
 
@@ -135,8 +135,8 @@ contract SymbioticInit is Test, SymbioticCounter {
         uint256 initialBalance = abi.decode(balData, (uint256));
         uint256 give = initialBalance + 111;
 
-        try this._dealHelper_Symbiotic(token, to, give, true) {
-            deal(token, to, initialBalance, true);
+        try this._deal_Symbiotic(token, to, give, true) {
+            _deal_Symbiotic(token, to, initialBalance, true);
             return true;
         } catch {
             return false;
